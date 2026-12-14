@@ -30,6 +30,8 @@ ALL_ENV_KEYS = [
     "MESSAGE_AGE_CUTOFF_SECONDS",
     "SIGNAL_GROUP_ALLOWED_USERS",
     "SIGNAL_REQUIRE_MENTION",
+    "SIGNAL_ACCOUNT_UUID",
+    "SIGNAL_BOT_NAMES",
 ]
 
 
@@ -50,8 +52,10 @@ def test_defaults_applied(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.port == 8081
     assert settings.chunk_size == 1500
     assert settings.message_age_cutoff_seconds == 3600
-    assert settings.signal_group_allowed_users == []
+    assert settings.signal_group_allowed_users == ["*"]
     assert settings.signal_require_mention is True
+    assert settings.signal_account_uuid is None
+    assert settings.signal_bot_names == ["BT Servant", "btservant.45"]
 
 
 def test_required_missing_raises(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -89,6 +93,24 @@ def test_group_allowed_users_comma_parsing(
 ) -> None:
     settings = _build(monkeypatch, SIGNAL_GROUP_ALLOWED_USERS=raw)
     assert settings.signal_group_allowed_users == expected
+
+
+def test_bot_names_comma_parsing(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = _build(monkeypatch, SIGNAL_BOT_NAMES="BT Servant, btservant.45,")
+    assert settings.signal_bot_names == ["BT Servant", "btservant.45"]
+
+
+def test_account_uuid_is_normalized(monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = _build(
+        monkeypatch,
+        SIGNAL_ACCOUNT_UUID="AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE",
+    )
+    assert settings.signal_account_uuid == "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+
+
+def test_account_uuid_rejects_invalid(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ValidationError):
+        _build(monkeypatch, SIGNAL_ACCOUNT_UUID="not-a-uuid")
 
 
 def test_progress_callback_url_strips_trailing_slash(monkeypatch: pytest.MonkeyPatch) -> None:

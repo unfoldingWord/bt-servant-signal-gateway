@@ -19,6 +19,7 @@ filter, so no recently-sent-timestamp tracking is needed here.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -89,11 +90,29 @@ def _group_allowed(group_id: str, allowed: list[str]) -> bool:
     return "*" in allowed or group_id in allowed
 
 
-def _bot_mentioned(account: str, text: str, mentions: list[dict[str, Any]]) -> bool:
-    """True if the bot account is @mentioned (rendered tag or raw metadata)."""
-    if account and f"@{account}" in text:
-        return True
-    return any(m.get("number") == account or m.get("uuid") == account for m in mentions)
+def _bot_mentioned(settings: Settings, text: str, mentions: list[dict[str, Any]]) -> bool:
+    """True when a native or plainly typed mention addresses the bot.
+
+    Native Signal mentions normally carry the bot's ACI UUID rather than its
+    E.164 number. Profile-name matching covers envelopes that omit both account
+    identifiers; plainly typed tags are accepted as a final fallback.
+    """
+    identifiers = {settings.signal_account}
+    if settings.signal_account_uuid:
+        identifiers.add(settings.signal_account_uuid)
+    names = {name.casefold() for name in settings.signal_bot_names}
+
+    for mention in mentions:
+        if mention.get("number") in identifiers or mention.get("uuid") in identifiers:
+            return True
+        name = mention.get("name")
+        if isinstance(name, str) and name.casefold() in names:
+            return True
+
+    return any(
+        re.search(rf"(?<!\w)@{re.escape(name)}(?!\w)", text, re.IGNORECASE)
+        for name in settings.signal_bot_names
+    )
 
 
 def _parse_attachments(raw: list[dict[str, Any]]) -> list[AttachmentRef]:
@@ -176,7 +195,11 @@ def parse_envelope(
         text = _render_mentions(text, mentions)
 
     # 7. Require-mention gate (groups only).
-    if is_group and settings.signal_require_mention and not _bot_mentioned(account, text, mentions):
+    if (
+        is_group
+        and settings.signal_require_mention
+        and not _bot_mentioned(settings, text, mentions)
+    ):
         logger.debug("envelope: group message does not mention the bot")
         return None
 

@@ -75,19 +75,24 @@ production (`fly secrets set`), never committed.
 | `PORT` |  | `8081` | Bind port for this gateway's callback server. |
 | `CHUNK_SIZE` |  | `1500` | Max characters per outbound Signal message; longer replies are split. |
 | `MESSAGE_AGE_CUTOFF_SECONDS` |  | `3600` | Drop inbound messages older than this (avoids replaying a backlog after downtime). |
-| `SIGNAL_GROUP_ALLOWED_USERS` |  | _(empty)_ | Comma-separated allowed **group IDs** (the `groupId` from each group's `groupInfo`), or `*` for all groups. Empty = groups disabled. ⚠️ The name says USERS, but it gates on the group ID, not member ids. See [Groups](#groups). |
+| `SIGNAL_ACCOUNT_UUID` |  | _(empty)_ | The bot account's ACI UUID. Recommended so native Signal @mentions can be matched when their metadata has no phone number. |
+| `SIGNAL_BOT_NAMES` |  | `BT Servant,btservant.45` | Comma-separated names accepted for native profile-name mentions and plainly typed `@name` text. |
+| `SIGNAL_GROUP_ALLOWED_USERS` |  | `*` | Comma-separated allowed **group IDs** (the `groupId` from each group's `groupInfo`), or `*` for all groups. Empty = groups disabled. ⚠️ The name says USERS, but it gates on the group ID, not member ids. See [Groups](#groups). |
 | `SIGNAL_REQUIRE_MENTION` |  | `true` | In groups, only respond when the bot is @mentioned. |
 
 ## Groups
 
-The gateway supports Signal group chats, but they are **disabled by default** — you must opt in
-per group.
+The gateway supports Signal group chats. They are **enabled by default, but mention-gated**:
+addressed messages get answers while unrelated group chatter stays ignored.
 
-- **Enable:** put the group's ID (or `*` for every group) in `SIGNAL_GROUP_ALLOWED_USERS`. An
-  empty value means groups are off and group messages are silently dropped.
+- **Allowlist:** the default `SIGNAL_GROUP_ALLOWED_USERS='*'` allows every group the bot joins.
+  Use a comma-separated list of group IDs to restrict it, or an explicitly empty value to disable
+  groups entirely.
 - **Mention gate:** with `SIGNAL_REQUIRE_MENTION=true` (the default) the bot only replies when it
   is **@mentioned** in the group; messages that don't mention it are ignored. Set it to `false`
-  to answer every (allowed-group) message.
+  to answer every (allowed-group) message. Native ACI-UUID mentions, profile-name mentions and
+  plainly typed bot-name tags are accepted. Set `SIGNAL_ACCOUNT_UUID` for the most reliable
+  matching, and adjust `SIGNAL_BOT_NAMES` if the profile or username changes.
 - **Finding a group's ID:** the `groupId` arrives on every inbound group envelope as
   `groupInfo.groupId` (log at `DEBUG` to see dropped/allowed decisions), or list known groups
   with `signal-cli -a "$SIGNAL_ACCOUNT" listGroups`.
@@ -95,16 +100,19 @@ per group.
   `chat_id`, and the sender's display name as `speaker`, so the worker keeps shared per-group
   history and knows who spoke. Replies route back to the group via its `groupId`.
 
-### Enabling a group
+### Restricting or disabling groups
 
 ```bash
-# allow one specific group
+# allow only one specific group
 fly secrets set SIGNAL_GROUP_ALLOWED_USERS='<groupId>' --app bt-servant-signal-gateway
-# …or allow all groups the bot is added to
-fly secrets set SIGNAL_GROUP_ALLOWED_USERS='*' --app bt-servant-signal-gateway
+# disable groups entirely
+fly secrets set SIGNAL_GROUP_ALLOWED_USERS='' --app bt-servant-signal-gateway
+# set the bot's ACI UUID for reliable native-mention matching
+fly secrets set SIGNAL_ACCOUNT_UUID='<aci-uuid>' --app bt-servant-signal-gateway
 ```
 
-Then add the bot's Signal number to the group and @mention it.
+Add the bot's Signal account to the group and @mention it. No group-ID configuration is needed
+when using the default allow-all, mention-gated setup.
 
 ## Manual smoke checklist
 

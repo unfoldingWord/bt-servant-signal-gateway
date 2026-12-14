@@ -17,6 +17,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 # E.164: leading '+', first digit 1-9, up to 15 digits total.
 _E164_RE = re.compile(r"^\+[1-9]\d{1,14}$")
+_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.I)
 
 
 class Settings(BaseSettings):
@@ -30,6 +31,9 @@ class Settings(BaseSettings):
 
     # --- Signal (signal-cli daemon) ---
     signal_account: str
+    # Optional ACI UUID for native @mention metadata, which does not necessarily
+    # include the bot's E.164 number.
+    signal_account_uuid: str | None = None
     signal_http_url: str = "http://127.0.0.1:8080"
 
     # --- BT Servant worker (the "brain") ---
@@ -47,11 +51,15 @@ class Settings(BaseSettings):
     message_age_cutoff_seconds: int = 3600
 
     # --- Groups ---
-    # NoDecode: keep the raw env string so the comma-splitting validator below
-    # runs instead of pydantic-settings JSON-decoding it (which would reject
-    # plain "a,b" input).
-    signal_group_allowed_users: Annotated[list[str], NoDecode] = []
+    # NoDecode: keep the raw env strings so the comma-splitting validator below
+    # runs instead of pydantic-settings JSON-decoding them (which would reject
+    # plain "a,b" input). Groups are enabled by default, but only messages that
+    # address the bot pass the mention gate. An empty allowlist disables groups.
+    signal_group_allowed_users: Annotated[list[str], NoDecode] = ["*"]
     signal_require_mention: bool = True
+    # Fallback identities for native mentions whose metadata has only a profile
+    # name, and for an @name typed without Signal's structured mention metadata.
+    signal_bot_names: Annotated[list[str], NoDecode] = ["BT Servant", "btservant.45"]
 
     @field_validator("signal_account")
     @classmethod
@@ -60,7 +68,17 @@ class Settings(BaseSettings):
             raise ValueError(f"SIGNAL_ACCOUNT must be E.164 (e.g. +15551234567), got {value!r}")
         return value
 
-    @field_validator("signal_group_allowed_users", mode="before")
+    @field_validator("signal_account_uuid", mode="before")
+    @classmethod
+    def _validate_account_uuid(cls, value: object) -> object:
+        if value in (None, ""):
+            return None
+        text = str(value).strip()
+        if not _UUID_RE.fullmatch(text):
+            raise ValueError("SIGNAL_ACCOUNT_UUID must be the bot account's ACI UUID")
+        return text.lower()
+
+    @field_validator("signal_group_allowed_users", "signal_bot_names", mode="before")
     @classmethod
     def _split_comma_list(cls, value: object) -> object:
         """Parse a comma-separated string into a trimmed, non-empty list.

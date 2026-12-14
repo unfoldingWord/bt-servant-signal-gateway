@@ -12,6 +12,7 @@ from bt_signal_gateway.config import Settings
 from bt_signal_gateway.envelope import InboundMessage, parse_envelope
 
 ACCOUNT = "+15551234567"
+BOT_UUID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 PEER = "+15559998888"
 PEER_UUID = "11111111-2222-3333-4444-555555555555"
 GROUP_ID = "abcdGROUPid=="
@@ -168,6 +169,38 @@ def test_group_require_mention_with_mention() -> None:
     assert msg is not None and msg.text == f"@{ACCOUNT} help"
 
 
+def test_group_native_uuid_mention_accepted() -> None:
+    """A native mention matches the configured ACI, not just the phone number."""
+    settings = _settings(signal_account_uuid=BOT_UUID)
+    msg = parse_envelope(
+        _group(
+            "￼ help",
+            mentions=[{"start": 0, "length": 1, "uuid": BOT_UUID, "name": "BT Servant"}],
+        ),
+        settings,
+        now=NOW,
+    )
+    assert msg is not None and msg.text == "@BT Servant help"
+
+
+def test_group_profile_name_mention_accepted_without_account_uuid() -> None:
+    """The deployed bot needn't know its ACI for a named native mention to work."""
+    msg = parse_envelope(
+        _group(
+            "￼ help",
+            mentions=[{"start": 0, "length": 1, "uuid": PEER_UUID, "name": "BT Servant"}],
+        ),
+        _settings(),
+        now=NOW,
+    )
+    assert msg is not None and msg.text == "@BT Servant help"
+
+
+def test_group_plainly_typed_bot_name_accepted() -> None:
+    msg = parse_envelope(_group("@BT Servant help"), _settings(), now=NOW)
+    assert msg is not None and msg.text == "@BT Servant help"
+
+
 # --------------------------------------------------------------------------
 # Filtered envelopes (return None)
 # --------------------------------------------------------------------------
@@ -221,8 +254,9 @@ def test_contentless_dropped() -> None:
 
 
 def test_group_no_allowlist_dropped() -> None:
-    """Default (empty allowlist) disables groups entirely."""
-    assert parse_envelope(_group(), _settings(), now=NOW) is None
+    """An explicitly empty allowlist disables groups entirely."""
+    settings = _settings(signal_group_allowed_users=[])
+    assert parse_envelope(_group(), settings, now=NOW) is None
 
 
 def test_group_not_in_allowlist_dropped() -> None:
@@ -233,6 +267,14 @@ def test_group_not_in_allowlist_dropped() -> None:
 def test_group_require_mention_without_mention_dropped() -> None:
     settings = _settings(signal_group_allowed_users=["*"], signal_require_mention=True)
     assert parse_envelope(_group("just chatting"), settings, now=NOW) is None
+
+
+def test_group_other_profile_mention_dropped() -> None:
+    msg = _group(
+        "￼ hello",
+        mentions=[{"start": 0, "length": 1, "uuid": PEER_UUID, "name": "Somebody Else"}],
+    )
+    assert parse_envelope(msg, _settings(), now=NOW) is None
 
 
 def test_old_message_dropped() -> None:
